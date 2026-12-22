@@ -963,7 +963,7 @@
         return true;
       };
 
-      const fetchRemoteViaJSONP = (baseUrl, timeoutMs = 8000) =>
+      const runJSONP = (baseUrl, params = {}, timeoutMs = 10000) =>
         new Promise((resolve, reject) => {
           const cbName = '__gsSyncCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
           const sep = baseUrl.includes('?') ? '&' : '?';
@@ -988,7 +988,13 @@
             resolve(payload);
           };
 
-          script.src = `${baseUrl}${sep}action=pull&callback=${encodeURIComponent(cbName)}&t=${Date.now()}`;
+          const query = new URLSearchParams({
+            ...params,
+            callback: cbName,
+            t: String(Date.now()),
+          }).toString();
+
+          script.src = `${baseUrl}${sep}${query}`;
           script.async = true;
           script.onerror = () => {
             cleanup();
@@ -1002,6 +1008,9 @@
         if (!url) {
           if (!silent) showToast('කරුණාකර Google Apps Script URL ඇතුළත් කරන්න.', 'error');
           return;
+        }
+        if (!silent) {
+          lastLocalMutationAt = 0;
         }
         if (isGoogleSyncing) return;
         isGoogleSyncing = true;
@@ -1019,10 +1028,10 @@
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             data = await res.json();
           } catch (fetchErr) {
-            data = await fetchRemoteViaJSONP(url);
+            data = await runJSONP(url, { action: 'pull' });
           }
 
-          if (Date.now() - lastLocalMutationAt > 2500) {
+          if (!silent || Date.now() - lastLocalMutationAt > 2500) {
             applyRemotePayload(data);
           }
           googleSyncConfig.lastSync = new Date().toLocaleTimeString();
@@ -1056,19 +1065,32 @@
         updateGoogleSyncUI('syncing');
 
         try {
-          const payload = {
+          const payloadObj = {
             action: 'push',
             updatedAt: new Date().toISOString(),
             users,
             expensesByUser,
             journalByUser,
           };
-          await fetch(url, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload),
-          });
+          const serialized = JSON.stringify(payloadObj);
+
+          let pushed = false;
+          try {
+            await fetch(url, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: serialized,
+            });
+            pushed = true;
+          } catch (postErr) {
+            pushed = false;
+          }
+
+          if (!pushed && serialized.length < 6500) {
+            await runJSONP(url, { action: 'push', payload: serialized });
+          }
+
           googleSyncConfig.lastSync = new Date().toLocaleTimeString();
           saveGoogleSyncConfig();
           updateGoogleSyncUI('ok');
