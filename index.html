@@ -51,6 +51,7 @@
       z-index: -20;
       overflow: hidden;
       pointer-events: none;
+      display: none;
     }
     .bg-slide {
       position: absolute;
@@ -59,7 +60,7 @@
       background-position: center;
       opacity: 0;
       transform: translate3d(0, 0, 0) scale(1.04);
-      animation: bgSlideFade 24s infinite ease-in-out;
+      animation: none;
       will-change: opacity, transform;
     }
     @keyframes bgSlideFade {
@@ -1133,15 +1134,9 @@
 
       const initBackgroundSlideshow = () => {
         const layer = document.getElementById('bgSlideshowLayer');
-        if (!layer || !BG_SLIDESHOW_IMAGES.length) return;
-        const secondsPerSlide = 6;
-        const durationSec = BG_SLIDESHOW_IMAGES.length * secondsPerSlide;
-        const stepSec = durationSec / BG_SLIDESHOW_IMAGES.length;
-
-        layer.innerHTML = BG_SLIDESHOW_IMAGES.map((url, idx) => {
-          const delay = -(idx * stepSec);
-          return `<div class="bg-slide" style="background-image: url('${url}'); animation-duration: ${durationSec}s; animation-delay: ${delay}s;"></div>`;
-        }).join('');
+        if (!layer) return;
+        layer.innerHTML = '';
+        layer.style.display = 'none';
       };
 
       const renderWelcome = () => {
