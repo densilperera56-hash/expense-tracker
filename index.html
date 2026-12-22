@@ -162,7 +162,6 @@
               <div class="flex items-start justify-between gap-3">
                 <button type="button" data-enter-user="user1" class="enter-user-btn flex items-center gap-3.5 text-left group">
                   <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-100 to-indigo-100 dark:from-rose-950/70 dark:to-indigo-950/70 border border-rose-200/80 dark:border-indigo-800/80 p-1 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition">
-                    <!-- Female Avatar SVG -->
                     <svg viewBox="0 0 64 64" class="w-full h-full rounded-xl" role="img" aria-label="කාන්තා පරිශීලක රූපය">
                       <rect width="64" height="64" rx="14" fill="#fff1f2" />
                       <circle cx="32" cy="24" r="14" fill="#4c1d95" />
@@ -194,7 +193,6 @@
               <div class="flex items-start justify-between gap-3">
                 <button type="button" data-enter-user="user2" class="enter-user-btn flex items-center gap-3.5 text-left group">
                   <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-100 to-teal-100 dark:from-emerald-950/70 dark:to-teal-950/70 border border-emerald-200/80 dark:border-emerald-800/80 p-1 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition">
-                    <!-- Male Avatar SVG -->
                     <svg viewBox="0 0 64 64" class="w-full h-full rounded-xl" role="img" aria-label="පිරිමි පරිශීලක රූපය">
                       <rect width="64" height="64" rx="14" fill="#ecfdf5" />
                       <path d="M15 56c0-9.5 7.6-15 17-15s17 5.5 17 15" fill="#059669" />
@@ -557,7 +555,7 @@
       <div class="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input id="googleAutoSyncCheckbox" type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" checked />
-          <span>ස්වයංක්‍රීය Live Sync (සෑම මිනිත්තුවකට / සුරැකීමේදී)</span>
+          <span>ස්වයංක්‍රීය Live Sync (සෑම තත්පර 20කට / සුරැකීමේදී)</span>
         </label>
         <span id="googleLastSyncText">Sync වී නැත</span>
       </div>
@@ -590,7 +588,7 @@
           <button id="printPdfBtn" type="button" class="px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition">
             PDF බාගන්න / මුද්‍රණය
           </button>
-          <button id="closePdfReportBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-slate-300 hover:bg-slate-100 transition">
+          <button id="closePdfReportBtn" type="button" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-slate-300 hover:bg-slate-100 transition">
             වසන්න
           </button>
         </div>
@@ -632,7 +630,6 @@
 
       const DEFAULT_CATEGORIES = Object.keys(CATEGORY_META);
 
-      // Default Google Apps Script Web App URL for automatic live sync
       const DEFAULT_GOOGLE_SYNC_URL = '';
 
       const BG_SLIDESHOW_IMAGES = [
@@ -668,8 +665,9 @@
       let googleSyncConfig = { url: DEFAULT_GOOGLE_SYNC_URL, autoSync: true, lastSync: '' };
       let googleSyncTimer = null;
       let isGoogleSyncing = false;
+      let pendingPushAfterSync = false;
+      let lastLocalMutationAt = 0;
 
-      // Safe event-binding helper used across DOM initialization
       const bind = (id, eventName, handler) => {
         const el = document.getElementById(id);
         if (el) el.addEventListener(eventName, handler);
@@ -832,6 +830,17 @@
         };
       };
 
+      const normalizeGoogleScriptUrl = (rawUrl) => {
+        const trimmed = String(rawUrl || '').trim();
+        if (!trimmed) return '';
+        try {
+          const u = new URL(trimmed);
+          return u.toString();
+        } catch (e) {
+          return trimmed;
+        }
+      };
+
       const loadGoogleSyncConfig = () => {
         const saved = safeParseJSON(localStorage.getItem(STORAGE_KEYS.GOOGLE_SYNC_CONFIG), null);
         let urlFromQueryOrHash = '';
@@ -846,15 +855,16 @@
           }
         } catch (e) {}
 
-        const resolvedUrl =
+        const resolvedUrl = normalizeGoogleScriptUrl(
           urlFromQueryOrHash ||
           (typeof saved?.url === 'string' && saved.url.trim()
             ? saved.url.trim()
-            : DEFAULT_GOOGLE_SYNC_URL);
+            : DEFAULT_GOOGLE_SYNC_URL)
+        );
 
         googleSyncConfig = {
           url: resolvedUrl,
-          autoSync: true,
+          autoSync: saved?.autoSync !== undefined ? Boolean(saved.autoSync) : true,
           lastSync: typeof saved?.lastSync === 'string' ? saved.lastSync : '',
         };
 
@@ -918,19 +928,24 @@
         if (!data || typeof data !== 'object') return false;
         const payload = data.data && typeof data.data === 'object' ? data.data : data;
 
-        if (payload.users) {
+        const hasUsers = Boolean(payload.users);
+        const hasExpenses = Boolean(payload.expensesByUser);
+        const hasJournal = Boolean(payload.journalByUser);
+        if (!hasUsers && !hasExpenses && !hasJournal) return false;
+
+        if (hasUsers) {
           users = {
             user1: { id: 'user1', name: payload.users.user1?.name || DEFAULT_USERS.user1.name },
             user2: { id: 'user2', name: payload.users.user2?.name || DEFAULT_USERS.user2.name },
           };
         }
-        if (payload.expensesByUser) {
+        if (hasExpenses) {
           expensesByUser = {
             user1: Array.isArray(payload.expensesByUser.user1) ? payload.expensesByUser.user1 : [],
             user2: Array.isArray(payload.expensesByUser.user2) ? payload.expensesByUser.user2 : [],
           };
         }
-        if (payload.journalByUser) {
+        if (hasJournal) {
           journalByUser = {
             user1: Array.isArray(payload.journalByUser.user1) ? payload.journalByUser.user1 : [],
             user2: Array.isArray(payload.journalByUser.user2) ? payload.journalByUser.user2 : [],
@@ -948,8 +963,43 @@
         return true;
       };
 
+      const fetchRemoteViaJSONP = (baseUrl, timeoutMs = 8000) =>
+        new Promise((resolve, reject) => {
+          const cbName = '__gsSyncCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
+          const sep = baseUrl.includes('?') ? '&' : '?';
+          const script = document.createElement('script');
+          let done = false;
+
+          const cleanup = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+            if (script.parentNode) script.parentNode.removeChild(script);
+          };
+
+          const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error('JSONP timeout'));
+          }, timeoutMs);
+
+          window[cbName] = (payload) => {
+            cleanup();
+            resolve(payload);
+          };
+
+          script.src = `${baseUrl}${sep}action=pull&callback=${encodeURIComponent(cbName)}&t=${Date.now()}`;
+          script.async = true;
+          script.onerror = () => {
+            cleanup();
+            reject(new Error('JSONP load error'));
+          };
+          document.body.appendChild(script);
+        });
+
       const pullFromGoogleSheets = async (silent = false) => {
-        if (!googleSyncConfig.url) {
+        const url = normalizeGoogleScriptUrl(googleSyncConfig.url);
+        if (!url) {
           if (!silent) showToast('කරුණාකර Google Apps Script URL ඇතුළත් කරන්න.', 'error');
           return;
         }
@@ -958,32 +1008,50 @@
         updateGoogleSyncUI('syncing');
 
         try {
-          const sep = googleSyncConfig.url.includes('?') ? '&' : '?';
-          const res = await fetch(`${googleSyncConfig.url}${sep}action=pull&t=${Date.now()}`, {
-            method: 'GET',
-            cache: 'no-store',
-          });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          applyRemotePayload(data);
+          let data = null;
+          const sep = url.includes('?') ? '&' : '?';
+          try {
+            const res = await fetch(`${url}${sep}action=pull&t=${Date.now()}`, {
+              method: 'GET',
+              cache: 'no-store',
+              redirect: 'follow',
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            data = await res.json();
+          } catch (fetchErr) {
+            data = await fetchRemoteViaJSONP(url);
+          }
+
+          if (Date.now() - lastLocalMutationAt > 2500) {
+            applyRemotePayload(data);
+          }
           googleSyncConfig.lastSync = new Date().toLocaleTimeString();
           saveGoogleSyncConfig();
           updateGoogleSyncUI('ok');
           if (!silent) showToast('Google Sheet වෙතින් දත්ත යාවත්කාලීන විය.');
         } catch (err) {
           updateGoogleSyncUI('error');
-          if (!silent) showToast('Google වෙතින් දත්ත ගැනීමට නොහැකි විය.', 'error');
+          if (!silent) showToast('Google වෙතින් දත්ත ගැනීමට නොහැකි විය. Apps Script "Anyone" access පරීක්ෂා කරන්න.', 'error');
         } finally {
           isGoogleSyncing = false;
+          if (pendingPushAfterSync) {
+            pendingPushAfterSync = false;
+            pushToGoogleSheets(true);
+          }
         }
       };
 
       const pushToGoogleSheets = async (silent = false) => {
-        if (!googleSyncConfig.url) {
+        const url = normalizeGoogleScriptUrl(googleSyncConfig.url);
+        if (!url) {
           if (!silent) showToast('කරුණාකර Google Apps Script URL ඇතුළත් කරන්න.', 'error');
           return;
         }
-        if (isGoogleSyncing) return;
+        lastLocalMutationAt = Date.now();
+        if (isGoogleSyncing) {
+          pendingPushAfterSync = true;
+          return;
+        }
         isGoogleSyncing = true;
         updateGoogleSyncUI('syncing');
 
@@ -995,7 +1063,7 @@
             expensesByUser,
             journalByUser,
           };
-          await fetch(googleSyncConfig.url, {
+          await fetch(url, {
             method: 'POST',
             mode: 'no-cors',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1010,6 +1078,10 @@
           if (!silent) showToast('Google Sheet වෙත Upload කිරීමට නොහැකි විය.', 'error');
         } finally {
           isGoogleSyncing = false;
+          if (pendingPushAfterSync) {
+            pendingPushAfterSync = false;
+            pushToGoogleSheets(true);
+          }
         }
       };
 
@@ -1021,7 +1093,7 @@
         if (googleSyncConfig.url && googleSyncConfig.autoSync) {
           googleSyncTimer = setInterval(() => {
             pullFromGoogleSheets(true);
-          }, 60 * 1000);
+          }, 20 * 1000);
         }
       };
 
@@ -1050,7 +1122,6 @@
         }).join('');
       };
 
-      // Welcome Page Rendering
       const renderWelcome = () => {
         ['user1', 'user2'].forEach((uid) => {
           const prefix = uid === 'user1' ? 'welcomeUser1' : 'welcomeUser2';
@@ -1094,7 +1165,6 @@
           : 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition';
       };
 
-      // Expenses Logic
       const getCurrentExpenses = () => expensesByUser[activeUserId] || [];
 
       const populateCategoryOptions = () => {
@@ -1242,7 +1312,6 @@
         document.getElementById('expenseAmount').value = '';
       };
 
-      // Journal Logic
       const renderJournalList = () => {
         const list = (journalByUser[activeUserId] || []).slice().sort((a, b) => b.date.localeCompare(a.date));
         const container = document.getElementById('journalList');
@@ -1296,7 +1365,7 @@
         renderExpensesTable(filtered);
         renderJournalList();
       };
-      // Export CSV (includes user and type columns)
+
       const exportCSV = () => {
         const filtered = getFilteredExpenses();
         const userName = users[activeUserId]?.name || activeUserId;
@@ -1321,7 +1390,6 @@
         showToast('CSV ගොනුව බාගත විය.');
       };
 
-      // Combined JSON Backup
       const exportJSON = () => {
         const payload = {
           exportedAt: new Date().toISOString(),
@@ -1339,7 +1407,6 @@
         showToast('ඒකාබද්ධ JSON උපස්ථය සුරැකුණි.');
       };
 
-      // Combined JSON Restore
       const importJSON = (file) => {
         const reader = new FileReader();
         reader.onload = (ev) => {
@@ -1689,7 +1756,6 @@
           scheduleAutoGoogleSync();
         }
 
-        // Theme & navigation listeners
         bind('welcomeThemeBtn', 'click', toggleTheme);
         bind('themeToggleBtn', 'click', toggleTheme);
         bind('switchUserBtn', 'click', showWelcomeView);
@@ -1703,7 +1769,6 @@
           });
         });
 
-        // Expense / Income form submission
         bind('expenseForm', 'submit', (e) => {
           e.preventDefault();
           if (!activeUserId) return;
@@ -1735,7 +1800,6 @@
 
         bind('cancelEditBtn', 'click', resetExpenseForm);
 
-        // Filters & search
         ['filterType', 'filterMonth', 'filterCategory', 'filterPaymentMethod'].forEach((id) => {
           bind(id, 'change', () => {
             const filtered = getFilteredExpenses();
@@ -1749,7 +1813,6 @@
           renderExpensesTable(filtered);
         });
 
-        // Table edit/delete actions
         bind('expensesTableBody', 'click', (e) => {
           const list = expensesByUser[activeUserId] || [];
           const editBtn = e.target.closest('.edit-btn');
@@ -1782,7 +1845,6 @@
           }
         });
 
-        // Google Sync modal listeners
         bind('googleSyncBtn', 'click', openGoogleSyncModal);
         bind('closeGoogleSyncModalBtn', 'click', closeGoogleSyncModal);
         bind('pullGoogleNowBtn', 'click', () => pullFromGoogleSheets(false));
@@ -1799,10 +1861,11 @@
             pullFromGoogleSheets(true);
           }
         });
+
         bind('saveGoogleSyncBtn', 'click', () => {
           const urlInput = document.getElementById('googleScriptUrlInput');
           const autoCheckbox = document.getElementById('googleAutoSyncCheckbox');
-          const enteredUrl = (urlInput?.value || '').trim();
+          const enteredUrl = normalizeGoogleScriptUrl(urlInput?.value || '');
           googleSyncConfig.url = enteredUrl || DEFAULT_GOOGLE_SYNC_URL;
           googleSyncConfig.autoSync = autoCheckbox ? Boolean(autoCheckbox.checked) : true;
           saveGoogleSyncConfig();
@@ -1820,7 +1883,6 @@
           if (googleSyncConfig.url) pullFromGoogleSheets(true);
         });
 
-        // Journal Form
         bind('journalForm', 'submit', (e) => {
           e.preventDefault();
           if (!activeUserId) return;
@@ -1880,14 +1942,12 @@
           }
         });
 
-        // Confirm Modal
         bind('confirmCancelBtn', 'click', closeConfirm);
         bind('confirmOkBtn', 'click', () => {
           if (typeof pendingConfirmCallback === 'function') pendingConfirmCallback();
           closeConfirm();
         });
 
-        // Export / Import / Clear
         bind('openPdfReportBtn', 'click', () => openPdfReportModal('daily'));
         bind('closePdfReportBtn', 'click', closePdfReportModal);
         bind('printPdfBtn', 'click', saveOrPrintPdfReport);
